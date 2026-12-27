@@ -20,7 +20,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 	const id = token ? await unsign(token, env.SESSION_SECRET) : null;
 	if (id) {
 		event.locals.profile = await env.DB.prepare(
-			'SELECT id, name, avatar, is_kid, is_admin, watch_limit, cooldown, watched_ms, reported_at, time_up_at FROM profiles WHERE id = ?'
+			'SELECT id, name, avatar, is_kid, is_admin, watch_limit, cooldown, watched_ms, reported_at, time_up_at, player_domain FROM profiles WHERE id = ?'
 		)
 			.bind(Number(id))
 			.first<Profile>();

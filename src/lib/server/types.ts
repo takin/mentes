@@ -9,6 +9,8 @@ export type Profile = {
 	watched_ms: number;
 	reported_at: number | null;
 	time_up_at: number | null;
+	/** www.youtube.com recognises a Premium sign-in; www.youtube-nocookie.com works with youtube.com blocked. */
+	player_domain: 'www.youtube.com' | 'www.youtube-nocookie.com';
 };
 
 export type Category = {
@@ -21,6 +23,8 @@ export type Category = {
 	blocklist: string;
 	language: string | null;
 	require_made_for_kids: number;
+	/** 1 = open to every profile; 0 = only to those linked in profile_categories. */
+	everyone: number;
 };
 
 export type Channel = {

@@ -31,7 +31,7 @@
 		<a class="brand" href="/">MENTES</a>
 	</header>
 	<div class="player">
-		{#key data.video.id}<Player videoId={data.video.id} title={data.video.title} {start} remainingMs={data.remainingMs} />{/key}
+		{#key data.video.id}<Player videoId={data.video.id} title={data.video.title} {start} remainingMs={data.remainingMs} domain={data.playerDomain} />{/key}
 	</div>
 	<div class="info">
 		<div class="lead">

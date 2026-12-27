@@ -14,7 +14,14 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 		playlistsFor(db, profile.id, video.id),
 		progressFor(db, profile.id, [video.id])
 	]);
-	return { video, related, playlists, start: progress.get(video.id) ?? 0, remainingMs: watchState(profile).remainingMs };
+	return {
+		video,
+		related,
+		playlists,
+		start: progress.get(video.id) ?? 0,
+		remainingMs: watchState(profile).remainingMs,
+		playerDomain: profile.player_domain
+	};
 };
 
 export const actions: Actions = {

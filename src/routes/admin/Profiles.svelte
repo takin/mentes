@@ -18,7 +18,7 @@
 	let limited = $state(false);
 
 	const sees = (p: Profile) =>
-		p.is_admin ? 'Every category' : data.categories.filter((c) => p.categoryIds.includes(c.id)).map((c) => c.name).join(', ');
+		p.is_admin ? 'Every category' : data.categories.filter((c) => c.everyone || p.categoryIds.includes(c.id)).map((c) => c.name).join(', ');
 	const minutes = (n: number) => formatRuntime(n * 60);
 	function edit(p: Profile | 'new') {
 		problem = '';
@@ -43,6 +43,7 @@
 				<strong>{p.name}{#if p.is_admin}<span class="tag">Admin</span>{:else if p.is_kid}<span class="tag">Kids</span>{/if}{#if p.standby}<span class="tag">On standby</span>{/if}</strong>
 				{#if sees(p)}<span class="sub">{sees(p)}</span>{:else}<span class="error">No categories chosen, so nothing to watch</span>{/if}
 				{#if p.watch_limit}<span class="sub">{minutes(p.watch_limit)} of viewing, then a {minutes(p.cooldown ?? 0)} cooldown</span>{/if}
+				{#if p.player_domain === 'www.youtube.com'}<span class="sub">Uses YouTube Premium</span>{/if}
 			</div>
 			<div class="acts">
 				<button class="icon" aria-label="Edit {p.name}" title="Edit" onclick={() => edit(p)}><Icon name="edit" size={20} /></button>
@@ -69,7 +70,11 @@
 				<fieldset>
 					<legend>Can watch</legend>
 					{#each data.categories as c (c.id)}
-						<Switch name="categories" value={c.id} label={c.name} checked={p?.categoryIds.includes(c.id) ?? false} />
+						{#if c.everyone}
+							<Switch name="" label={c.name} hint="Open to everyone. Change that in Categories." checked disabled />
+						{:else}
+							<Switch name="categories" value={c.id} label={c.name} checked={p?.categoryIds.includes(c.id) ?? false} />
+						{/if}
 					{:else}
 						<small>Create a category first.</small>
 					{/each}
@@ -83,6 +88,7 @@
 				</div>
 				<small>Counts while a video is playing. When it runs out, the profile goes on standby until the cooldown is over, then starts fresh. A break as long as the cooldown resets the time too. Leave the limit empty for unlimited.</small>
 			</fieldset>
+			<Switch name="premium" label="Use YouTube Premium" hint="Skips ads if this browser is signed in to YouTube with Premium. Where youtube.com is blocked, videos start a few seconds later and may show ads." checked={p?.player_domain === 'www.youtube.com'} />
 			{#if problem}<p class="error" role="alert">{problem}</p>{/if}
 			<div class="foot">
 				<button type="button" class="btn" disabled={saving} onclick={() => (editing = null)}>Cancel</button>

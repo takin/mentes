@@ -19,7 +19,7 @@ export const load: PageServerLoad = async ({}) => {
 			 FROM channels ch JOIN categories cat ON cat.id = ch.category_id
 			 WHERE ch.active = 1 ORDER BY cat.sort, ch.name`
 		),
-		db.prepare('SELECT id, name, avatar, is_kid, is_admin, watch_limit, cooldown, watched_ms, reported_at, time_up_at FROM profiles ORDER BY id'),
+		db.prepare('SELECT id, name, avatar, is_kid, is_admin, watch_limit, cooldown, watched_ms, reported_at, time_up_at, player_domain FROM profiles ORDER BY id'),
 		db.prepare('SELECT profile_id, category_id FROM profile_categories'),
 		db.prepare(
 			`SELECT v.id, v.title, v.reject_reason, ch.name AS channel_name FROM videos v
@@ -50,6 +50,7 @@ export const load: PageServerLoad = async ({}) => {
 	};
 };
 
+const playerDomain = (f: FormData) => (f.get('premium') ? 'www.youtube.com' : 'www.youtube-nocookie.com');
 const num = (v: FormDataEntryValue | null) => (v === null || v === '' ? null : Math.max(0, Math.floor(Number(v))));
 const slugify = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'category';
 
@@ -161,29 +162,40 @@ export const actions: Actions = {
 		const f = await request.formData();
 		const name = String(f.get('name') ?? '').trim();
 		if (!name) return fail(400, { error: 'Category needs a name.' });
-		const id = Number(f.get('id')) || null;
+		let id = Number(f.get('id')) || null;
+		const everyone = f.get('everyone') ? 1 : 0;
 		const vals = [
 			name,
 			num(f.get('min_duration')) ?? 0,
 			num(f.get('max_duration')),
 			String(f.get('blocklist') ?? '').trim(),
 			String(f.get('language') ?? '').trim().toLowerCase() || null,
-			f.get('require_made_for_kids') ? 1 : 0
+			f.get('require_made_for_kids') ? 1 : 0,
+			everyone
 		];
 		if (id) {
 			await db
-				.prepare(`UPDATE categories SET name=?, min_duration=?, max_duration=?, blocklist=?, language=?, require_made_for_kids=? WHERE id=?`)
+				.prepare(`UPDATE categories SET name=?, min_duration=?, max_duration=?, blocklist=?, language=?, require_made_for_kids=?, everyone=? WHERE id=?`)
 				.bind(...vals, id)
 				.run();
 		} else {
 			const slug = slugify(name);
 			const clash = await db.prepare('SELECT 1 FROM categories WHERE slug = ?').bind(slug).first();
-			await db
-				.prepare(`INSERT INTO categories (name, min_duration, max_duration, blocklist, language, require_made_for_kids, slug, sort) VALUES (?,?,?,?,?,?,?,(SELECT COALESCE(MAX(sort),0)+1 FROM categories))`)
+			const added = await db
+				.prepare(`INSERT INTO categories (name, min_duration, max_duration, blocklist, language, require_made_for_kids, everyone, slug, sort) VALUES (?,?,?,?,?,?,?,?,(SELECT COALESCE(MAX(sort),0)+1 FROM categories))`)
 				.bind(...vals, clash ? `${slug}-${Date.now() % 10000}` : slug)
 				.run();
+			id = added.meta.last_row_id;
 		}
-		return { message: `Saved ${name}. New rules apply to videos synced from now on.` };
+		// While it is open to everyone, the earlier choice is kept for when that is turned off again.
+		if (!everyone) {
+			const profiles = f.getAll('profiles').map(Number).filter(Number.isInteger);
+			await db.batch([
+				db.prepare('DELETE FROM profile_categories WHERE category_id = ?').bind(id),
+				...profiles.map((p) => db.prepare('INSERT OR IGNORE INTO profile_categories (profile_id, category_id) SELECT id, ? FROM profiles WHERE id = ?').bind(id, p))
+			]);
+		}
+		return { message: `Saved ${name}.` };
 	},
 
 	deleteCategory: async ({ request }) => {
@@ -213,8 +225,8 @@ export const actions: Actions = {
 		if ('error' in limits) return fail(400, { error: limits.error });
 		const count = (await db.prepare('SELECT COUNT(*) AS n FROM profiles').first<{ n: number }>())!.n;
 		const added = await db
-			.prepare('INSERT INTO profiles (name, avatar, is_kid, watch_limit, cooldown) VALUES (?, ?, ?, ?, ?)')
-			.bind(name, AVATARS[count % AVATARS.length], f.get('is_kid') ? 1 : 0, limits.limit, limits.cooldown)
+			.prepare('INSERT INTO profiles (name, avatar, is_kid, watch_limit, cooldown, player_domain) VALUES (?, ?, ?, ?, ?, ?)')
+			.bind(name, AVATARS[count % AVATARS.length], f.get('is_kid') ? 1 : 0, limits.limit, limits.cooldown, playerDomain(f))
 			.run();
 		const cats = f.getAll('categories').map(Number).filter(Number.isInteger);
 		if (cats.length) {
@@ -233,13 +245,15 @@ export const actions: Actions = {
 		if ('error' in limits) return fail(400, { error: limits.error });
 		const cats = f.getAll('categories').map(Number).filter(Number.isInteger);
 		const stmts = [
-			db.prepare('UPDATE profiles SET name = ?, is_kid = ? WHERE id = ?').bind(
+			db.prepare('UPDATE profiles SET name = ?, is_kid = ?, player_domain = ? WHERE id = ?').bind(
 				String(f.get('name') ?? '').trim().slice(0, 30) || 'Profile',
 				profile.is_admin ? 0 : f.get('is_kid') ? 1 : 0,
+				playerDomain(f),
 				id
 			),
 			...setLimits(db, id, limits.limit, limits.cooldown),
-			db.prepare('DELETE FROM profile_categories WHERE profile_id = ?').bind(id),
+			// Categories open to everyone aren't choices in this form, so leave their links alone.
+			db.prepare('DELETE FROM profile_categories WHERE profile_id = ? AND category_id NOT IN (SELECT id FROM categories WHERE everyone = 1)').bind(id),
 			...cats.map((c) => db.prepare('INSERT OR IGNORE INTO profile_categories (profile_id, category_id) SELECT ?, id FROM categories WHERE id = ?').bind(id, c))
 		];
 		await db.batch(stmts);

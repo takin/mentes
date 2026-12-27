@@ -17,6 +17,7 @@
 	// Limits are stored in seconds, but nobody thinks of a video as 3600 seconds long.
 	let min = $state<number | null>(null);
 	let max = $state<number | null>(null);
+	let everyone = $state(false);
 	const toMinutes = (s: number | null) => (s ? +(s / 60).toFixed(2) : null);
 	const toSeconds = (m: number | null) => (m ? Math.round(m * 60) : '');
 
@@ -24,6 +25,7 @@
 		problem = '';
 		min = c === 'new' ? 2 : toMinutes(c.min_duration);
 		max = c === 'new' ? null : toMinutes(c.max_duration);
+		everyone = c !== 'new' && !!c.everyone;
 		editing = c;
 	}
 
@@ -51,6 +53,10 @@
 			...(n ? [`${n} blocked word${n === 1 ? '' : 's'}`] : [])
 		];
 	}
+	// The admin profile sees everything, so it is never a choice.
+	const viewers = $derived(data.profiles.filter((p) => !p.is_admin));
+	const watching = (c: Category) =>
+		c.everyone ? 'everyone' : viewers.filter((p) => p.categoryIds.includes(c.id)).map((p) => p.name).join(', ');
 	const channelsIn = (c: Category) => data.channels.filter((ch) => ch.category_id === c.id).length;
 	const picksIn = (c: Category) => data.picks.filter((p) => p.category_id === c.id).length;
 </script>
@@ -58,7 +64,7 @@
 <div class="section-head">
 	<div>
 		<h1>Categories</h1>
-		<p>Each category is a row on the home page, with its own rules for what gets in.</p>
+		<p>Each category is a row on the home page, with its own rules for what gets in and who can watch.</p>
 	</div>
 	<div class="buttons"><button class="btn primary" onclick={() => edit('new')}><Icon name="plus" size={18} />New category</button></div>
 </div>
@@ -71,6 +77,7 @@
 			<li>
 				<div class="main">
 					<strong>{c.name}</strong>
+					{#if watching(c)}<span class="sub">For {watching(c)}</span>{:else}<span class="error">No profiles chosen, so only the admin sees it</span>{/if}
 					<span class="tags">{#each rules(c) as r (r)}<span class="tag">{r}</span>{/each}</span>
 				</div>
 				<span class="status off">{n} channel{n === 1 ? '' : 's'}</span>
@@ -94,6 +101,13 @@
 			{#if c}<input type="hidden" name="id" value={c.id} />{/if}
 			<label class="field">Name<input name="name" value={c?.name ?? ''} placeholder="Nature" maxlength="40" autocomplete="off" required /></label>
 			<fieldset>
+				<legend>Who can watch</legend>
+				<Switch name="everyone" label="Everyone" hint="Every profile, including ones you add later." bind:checked={everyone} />
+				{#if !everyone}
+					{#each viewers as p (p.id)}<Switch name="profiles" value={p.id} label={p.name} checked={c ? p.categoryIds.includes(c.id) : false} />{/each}
+				{/if}
+			</fieldset>
+			<fieldset>
 				<legend>Video length in minutes</legend>
 				<div class="pair">
 					<label class="field">Shortest<input type="number" min="0" step="any" inputmode="decimal" placeholder="No limit" bind:value={min} /></label>
@@ -111,7 +125,7 @@
 			</label>
 			<WordsInput name="blocklist" value={c?.blocklist ?? ''} />
 			<Switch name="require_made_for_kids" label="Made for kids only" hint="Accept only videos YouTube marks as made for kids." checked={!!c?.require_made_for_kids} />
-			{#if c}<p class="note">New rules apply to videos synced from now on.</p>{/if}
+			{#if c}<p class="note">Who can watch changes right away. The other rules apply to videos synced from now on.</p>{/if}
 			{#if problem}<p class="error" role="alert">{problem}</p>{/if}
 			<div class="foot">
 				<button type="button" class="btn" disabled={saving} onclick={() => (editing = null)}>Cancel</button>

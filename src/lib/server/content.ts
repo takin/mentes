@@ -7,7 +7,8 @@ type Scope = { sql: string; params: (string | number)[] };
 function scope(profile: Profile): Scope {
 	if (profile.is_admin) return { sql: `v.status = 'approved'`, params: [] };
 	return {
-		sql: `v.status = 'approved' AND v.category_id IN (SELECT category_id FROM profile_categories WHERE profile_id = ?)`,
+		sql: `v.status = 'approved' AND v.category_id IN (
+			SELECT category_id FROM profile_categories WHERE profile_id = ? UNION SELECT id FROM categories WHERE everyone = 1)`,
 		params: [profile.id]
 	};
 }
@@ -17,8 +18,8 @@ const CARD_COLS = `v.id, v.title, v.thumbnail, v.duration, v.published_at, v.cat
 export async function allowedCategories(db: D1Database, profile: Profile): Promise<Category[]> {
 	const sql = profile.is_admin
 		? `SELECT * FROM categories ORDER BY sort, name`
-		: `SELECT c.* FROM categories c JOIN profile_categories pc ON pc.category_id = c.id
-		   WHERE pc.profile_id = ? ORDER BY c.sort, c.name`;
+		: `SELECT c.* FROM categories c WHERE c.everyone = 1
+		   OR c.id IN (SELECT category_id FROM profile_categories WHERE profile_id = ?) ORDER BY c.sort, c.name`;
 	const stmt = db.prepare(sql);
 	const res = await (profile.is_admin ? stmt : stmt.bind(profile.id)).all<Category>();
 	return res.results;

@@ -5,14 +5,22 @@
 
 	// Talks to the embed directly over postMessage. YouTube's iframe_api script is only served
 	// from www.youtube.com, which must be blockable on the network without breaking playback.
-	const ORIGIN = 'https://www.youtube-nocookie.com';
+	const FALLBACK = 'www.youtube-nocookie.com';
+	const FALLBACK_AFTER = 8000; // ms without a sign of life before assuming the chosen domain is blocked
 	const PLAYING = 1;
 
-	let { videoId, title, start = 0, remainingMs = null }: { videoId: string; title: string; start?: number; remainingMs?: number | null } = $props();
+	let {
+		videoId,
+		title,
+		start = 0,
+		remainingMs = null,
+		domain = FALLBACK
+	}: { videoId: string; title: string; start?: number; remainingMs?: number | null; domain?: string } = $props();
 	let frame: HTMLIFrameElement;
 
 	onMount(() => {
 		const id = videoId;
+		let player = `https://${domain}`;
 		let time = 0;
 		let lastSent = -1;
 		let connected = false;
@@ -70,7 +78,7 @@
 			}
 		};
 
-		const command = (func: string) => frame.contentWindow?.postMessage(JSON.stringify({ event: 'command', func, args: [] }), ORIGIN);
+		const command = (func: string) => frame.contentWindow?.postMessage(JSON.stringify({ event: 'command', func, args: [] }), player);
 
 		const setPlaying = (playing: boolean) => {
 			if (playing === (since !== null)) return;
@@ -83,7 +91,7 @@
 		};
 
 		const onMessage = (e: MessageEvent) => {
-			if (e.origin !== ORIGIN || e.source !== frame.contentWindow) return;
+			if (e.origin !== player || e.source !== frame.contentWindow) return;
 			let msg: { info?: { currentTime?: unknown; playerState?: unknown } | null } | null;
 			try {
 				msg = typeof e.data === 'string' ? JSON.parse(e.data) : e.data;
@@ -101,7 +109,7 @@
 		// The embed only reports progress once told someone is listening, so repeat until it answers.
 		const handshake = setInterval(() => {
 			if (connected) return clearInterval(handshake);
-			frame.contentWindow?.postMessage(JSON.stringify({ event: 'listening', id: 'mentes', channel: 'widget' }), ORIGIN);
+			frame.contentWindow?.postMessage(JSON.stringify({ event: 'listening', id: 'mentes', channel: 'widget' }), player);
 		}, 500);
 
 		const params = new URLSearchParams({
@@ -112,7 +120,14 @@
 			rel: '0',
 			start: String(Math.floor(start))
 		});
-		frame.src = `${ORIGIN}/embed/${encodeURIComponent(id)}?${params}`;
+		const load = () => (frame.src = `${player}/embed/${encodeURIComponent(id)}?${params}`);
+		load();
+		// A blocked iframe raises no error, so silence is the only clue.
+		const fallback = setTimeout(() => {
+			if (connected || domain === FALLBACK) return;
+			player = `https://${FALLBACK}`;
+			load();
+		}, FALLBACK_AFTER);
 
 		document.addEventListener('visibilitychange', report);
 		window.addEventListener('pagehide', report);
@@ -121,6 +136,7 @@
 			report();
 			clearTimeout(timer);
 			clearInterval(handshake);
+			clearTimeout(fallback);
 			window.removeEventListener('message', onMessage);
 			document.removeEventListener('visibilitychange', report);
 			window.removeEventListener('pagehide', report);
