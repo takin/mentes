@@ -4,6 +4,7 @@ import { env } from '#lib/server/env';
 import { unsign } from '#lib/server/security';
 import { hasParentPin } from '#lib/server/settings';
 import type { Profile } from '#lib/server/types';
+import { watchState } from '#lib/server/watch';
 
 export const PROFILE_COOKIE = 'mentes_profile';
 let pinKnownSet = false; // once the parent PIN exists it never goes away, so cache the answer
@@ -19,7 +20,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 	const id = token ? await unsign(token, env.SESSION_SECRET) : null;
 	if (id) {
 		event.locals.profile = await env.DB.prepare(
-			'SELECT id, name, avatar, is_kid, is_admin FROM profiles WHERE id = ?'
+			'SELECT id, name, avatar, is_kid, is_admin, watch_limit, cooldown, watched_ms, reported_at, time_up_at FROM profiles WHERE id = ?'
 		)
 			.bind(Number(id))
 			.first<Profile>();
@@ -31,6 +32,10 @@ export const handle: Handle = async ({ event, resolve }) => {
 	if (event.route.id?.startsWith('/admin') && event.request.method !== 'GET' && !event.locals.profile?.is_admin) {
 		error(403, 'Admins only');
 	}
+
+	// Out of viewing time: everything but switching profile and Manage waits for the cooldown.
+	const usable = open || path === '/standby' || path.startsWith('/api/') || event.route.id?.startsWith('/admin');
+	if (event.locals.profile && !usable && watchState(event.locals.profile).standbyMs) redirect(303, '/standby');
 
 	return resolve(event);
 };

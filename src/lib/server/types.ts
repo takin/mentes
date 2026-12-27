@@ -4,6 +4,11 @@ export type Profile = {
 	avatar: string;
 	is_kid: number;
 	is_admin: number;
+	watch_limit: number | null;
+	cooldown: number | null;
+	watched_ms: number;
+	reported_at: number | null;
+	time_up_at: number | null;
 };
 
 export type Category = {

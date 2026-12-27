@@ -22,7 +22,7 @@
 
 	const path = $derived(page.url.pathname);
 	// The player and the full-screen forms have their own chrome.
-	const showNav = $derived(data.profile && !/^\/(watch|profiles|setup)(\/|$)/.test(path));
+	const showNav = $derived(data.profile && !/^\/(watch|profiles|setup|standby)(\/|$)/.test(path));
 	const links = $derived([
 		{ href: '/', name: 'Home' },
 		...data.categories.map((c) => ({ href: `/category/${c.slug}`, name: c.name })),

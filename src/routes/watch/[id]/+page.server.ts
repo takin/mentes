@@ -1,5 +1,6 @@
 import { error, fail } from '@sveltejs/kit';
 import { getVideo, playlistsFor, progressFor, relatedVideos } from '#lib/server/content';
+import { watchState } from '#lib/server/watch';
 import type { Actions, PageServerLoad } from './$types';
 import { env } from '#lib/server/env';
 
@@ -13,7 +14,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 		playlistsFor(db, profile.id, video.id),
 		progressFor(db, profile.id, [video.id])
 	]);
-	return { video, related, playlists, start: progress.get(video.id) ?? 0 };
+	return { video, related, playlists, start: progress.get(video.id) ?? 0, remainingMs: watchState(profile).remainingMs };
 };
 
 export const actions: Actions = {

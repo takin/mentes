@@ -1,7 +1,8 @@
 import { fail } from '@sveltejs/kit';
 import { checkParentPin, PIN_PATTERN, setParentPin } from '#lib/server/settings';
 import { addPlaylist, addVideo, removePick, resolveChannel, searchYouTube, syncAll, syncChannel } from '#lib/server/youtube';
-import type { Category, Channel, Pick } from '#lib/server/types';
+import { parseLimits, setLimits, watchState } from '#lib/server/watch';
+import type { Category, Channel, Pick, Profile } from '#lib/server/types';
 import type { Actions, PageServerLoad } from './$types';
 import { env } from '#lib/server/env';
 
@@ -18,7 +19,7 @@ export const load: PageServerLoad = async ({}) => {
 			 FROM channels ch JOIN categories cat ON cat.id = ch.category_id
 			 WHERE ch.active = 1 ORDER BY cat.sort, ch.name`
 		),
-		db.prepare('SELECT id, name, avatar, is_kid, is_admin FROM profiles ORDER BY id'),
+		db.prepare('SELECT id, name, avatar, is_kid, is_admin, watch_limit, cooldown, watched_ms, reported_at, time_up_at FROM profiles ORDER BY id'),
 		db.prepare('SELECT profile_id, category_id FROM profile_categories'),
 		db.prepare(
 			`SELECT v.id, v.title, v.reject_reason, ch.name AS channel_name FROM videos v
@@ -39,8 +40,9 @@ export const load: PageServerLoad = async ({}) => {
 		hasApiKey: !!env.YOUTUBE_API_KEY && env.YOUTUBE_API_KEY !== 'unset',
 		categories: categories.results as Category[],
 		channels: channels.results as (Channel & { category_name: string; approved: number; rejected: number })[],
-		profiles: (profiles.results as { id: number; name: string; avatar: string; is_kid: number; is_admin: number }[]).map((p) => ({
+		profiles: (profiles.results as Profile[]).map((p) => ({
 			...p,
+			standby: watchState(p).standbyMs > 0,
 			categoryIds: linkMap.get(p.id) ?? []
 		})),
 		rejected: rejected.results as { id: string; title: string; reject_reason: string; channel_name: string }[],
@@ -207,10 +209,12 @@ export const actions: Actions = {
 		const f = await request.formData();
 		const name = String(f.get('name') ?? '').trim().slice(0, 30);
 		if (!name) return fail(400, { error: 'Profile needs a name.' });
+		const limits = parseLimits(f);
+		if ('error' in limits) return fail(400, { error: limits.error });
 		const count = (await db.prepare('SELECT COUNT(*) AS n FROM profiles').first<{ n: number }>())!.n;
 		const added = await db
-			.prepare('INSERT INTO profiles (name, avatar, is_kid) VALUES (?, ?, ?)')
-			.bind(name, AVATARS[count % AVATARS.length], f.get('is_kid') ? 1 : 0)
+			.prepare('INSERT INTO profiles (name, avatar, is_kid, watch_limit, cooldown) VALUES (?, ?, ?, ?, ?)')
+			.bind(name, AVATARS[count % AVATARS.length], f.get('is_kid') ? 1 : 0, limits.limit, limits.cooldown)
 			.run();
 		const cats = f.getAll('categories').map(Number).filter(Number.isInteger);
 		if (cats.length) {
@@ -225,6 +229,8 @@ export const actions: Actions = {
 		const id = Number(f.get('id'));
 		const profile = await db.prepare('SELECT is_admin FROM profiles WHERE id = ?').bind(id).first<{ is_admin: number }>();
 		if (!profile) return fail(404, { error: 'Profile not found.' });
+		const limits = parseLimits(f);
+		if ('error' in limits) return fail(400, { error: limits.error });
 		const cats = f.getAll('categories').map(Number).filter(Number.isInteger);
 		const stmts = [
 			db.prepare('UPDATE profiles SET name = ?, is_kid = ? WHERE id = ?').bind(
@@ -232,6 +238,7 @@ export const actions: Actions = {
 				profile.is_admin ? 0 : f.get('is_kid') ? 1 : 0,
 				id
 			),
+			...setLimits(db, id, limits.limit, limits.cooldown),
 			db.prepare('DELETE FROM profile_categories WHERE profile_id = ?').bind(id),
 			...cats.map((c) => db.prepare('INSERT OR IGNORE INTO profile_categories (profile_id, category_id) SELECT ?, id FROM categories WHERE id = ?').bind(id, c))
 		];

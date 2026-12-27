@@ -4,6 +4,7 @@
 	import Icon from '#lib/components/Icon.svelte';
 	import Modal from '#lib/components/Modal.svelte';
 	import Switch from '#lib/components/Switch.svelte';
+	import { formatRuntime } from '#lib/format';
 	import { act } from './act';
 	import DeleteButton from './DeleteButton.svelte';
 	import type { PageData } from './$types';
@@ -14,11 +15,14 @@
 	let editing = $state.raw<Profile | 'new' | null>(null);
 	let saving = $state(false);
 	let problem = $state('');
+	let limited = $state(false);
 
 	const sees = (p: Profile) =>
 		p.is_admin ? 'Every category' : data.categories.filter((c) => p.categoryIds.includes(c.id)).map((c) => c.name).join(', ');
+	const minutes = (n: number) => formatRuntime(n * 60);
 	function edit(p: Profile | 'new') {
 		problem = '';
+		limited = p !== 'new' && p.watch_limit !== null;
 		editing = p;
 	}
 </script>
@@ -36,8 +40,9 @@
 		<li>
 			<span class="face"><Avatar color={p.avatar} kid={!!p.is_kid} /></span>
 			<div class="main">
-				<strong>{p.name}{#if p.is_admin}<span class="tag">Admin</span>{:else if p.is_kid}<span class="tag">Kids</span>{/if}</strong>
+				<strong>{p.name}{#if p.is_admin}<span class="tag">Admin</span>{:else if p.is_kid}<span class="tag">Kids</span>{/if}{#if p.standby}<span class="tag">On standby</span>{/if}</strong>
 				{#if sees(p)}<span class="sub">{sees(p)}</span>{:else}<span class="error">No categories chosen, so nothing to watch</span>{/if}
+				{#if p.watch_limit}<span class="sub">{minutes(p.watch_limit)} of viewing, then a {minutes(p.cooldown ?? 0)} cooldown</span>{/if}
 			</div>
 			<div class="acts">
 				<button class="icon" aria-label="Edit {p.name}" title="Edit" onclick={() => edit(p)}><Icon name="edit" size={20} /></button>
@@ -70,6 +75,14 @@
 					{/each}
 				</fieldset>
 			{/if}
+			<fieldset>
+				<legend>Viewing time</legend>
+				<div class="pair">
+					<label class="field">Limit (minutes)<input name="watch_limit" type="number" min="1" max="10080" step="1" placeholder="Unlimited" value={p?.watch_limit ?? ''} oninput={(e) => (limited = e.currentTarget.value !== '')} /></label>
+					<label class="field">Cooldown (minutes)<input name="cooldown" type="number" min="1" max="10080" step="1" value={p?.cooldown ?? ''} required={limited} /></label>
+				</div>
+				<small>Counts while a video is playing. When it runs out, the profile goes on standby until the cooldown is over, then starts fresh. A break as long as the cooldown resets the time too. Leave the limit empty for unlimited.</small>
+			</fieldset>
 			{#if problem}<p class="error" role="alert">{problem}</p>{/if}
 			<div class="foot">
 				<button type="button" class="btn" disabled={saving} onclick={() => (editing = null)}>Cancel</button>

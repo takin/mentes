@@ -20,6 +20,7 @@
 		filter: 'M4 5h16l-6.2 7.5V19l-3.6-2v-4.5z',
 		external: 'M13 4h7v7M20 4l-9 9M17 14v6H4V7h6',
 		alert: 'M12 4 2.8 20h18.4zM12 10v4M12 17v.1',
+		moon: 'M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z',
 		lock: 'M7 10.5V8a5 5 0 0 1 10 0v2.5M5.5 10.5h13V20h-13z'
 	};
 	export type IconName = keyof typeof paths;
