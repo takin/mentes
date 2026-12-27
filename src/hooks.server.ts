@@ -1,4 +1,4 @@
-import { redirect } from '@sveltejs/kit';
+import { error, redirect } from '@sveltejs/kit';
 import type { Handle } from '@sveltejs/kit/hooks';
 import { env } from '#lib/server/env';
 import { unsign } from '#lib/server/security';
@@ -26,6 +26,11 @@ export const handle: Handle = async ({ event, resolve }) => {
 	}
 	const open = path === '/setup' || path === '/profiles' || path.startsWith('/profiles/');
 	if (!event.locals.profile && !open) redirect(303, '/profiles');
+
+	// Form actions run before any layout load, so admin/+layout.server.ts alone doesn't protect them.
+	if (event.route.id?.startsWith('/admin') && event.request.method !== 'GET' && !event.locals.profile?.is_admin) {
+		error(403, 'Admins only');
+	}
 
 	return resolve(event);
 };

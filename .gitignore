@@ -44,3 +44,4 @@ vite.config.ts.timestamp-*
 # TypeScript and test output
 *.tsbuildinfo
 /coverage
+.deploy.vars

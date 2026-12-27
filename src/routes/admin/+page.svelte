@@ -1,192 +1,173 @@
 <script lang="ts">
-	import { enhance } from '$app/forms';
+	import { page } from '$app/state';
 	import { fly } from 'svelte/transition';
-	import Avatar from '#lib/components/Avatar.svelte';
-	import { timeAgo } from '#lib/format';
+	import Icon, { type IconName } from '#lib/components/Icon.svelte';
+	import Categories from './Categories.svelte';
+	import Channels from './Channels.svelte';
+	import Picks from './Picks.svelte';
+	import Pin from './Pin.svelte';
+	import Profiles from './Profiles.svelte';
+	import Rejected from './Rejected.svelte';
+
 	let { data, form } = $props();
-	let busy = $state(false);
-	// Keep the banner tied to the last submission and show a spinner state on slow syncs.
-	const submit = () => {
-		busy = true;
-		return async ({ update }: { update: () => Promise<void> }) => {
-			await update();
-			busy = false;
-		};
+
+	const tabs = $derived<{ id: string; name: string; icon: IconName; count?: number }[]>([
+		{ id: 'channels', name: 'Channels', icon: 'channel', count: data.channels.length },
+		{ id: 'picks', name: 'Videos & playlists', icon: 'search', count: data.picks.length },
+		{ id: 'categories', name: 'Categories', icon: 'folder', count: data.categories.length },
+		{ id: 'profiles', name: 'Profiles', icon: 'user', count: data.profiles.length },
+		{ id: 'rejected', name: 'Filtered out', icon: 'filter' },
+		{ id: 'pin', name: 'Parent PIN', icon: 'lock' }
+	]);
+	const tab = $derived(tabs.find((t) => t.id === page.url.searchParams.get('tab')) ?? tabs[0]);
+
+	// On phones the sections are a sideways-scrolling strip, so bring the current one into view.
+	const reveal = (nav: HTMLElement) => {
+		const el = nav.querySelector<HTMLElement>(`[href="?tab=${tab.id}"]`);
+		if (el) nav.scrollLeft = el.offsetLeft - (nav.clientWidth - el.offsetWidth) / 2;
 	};
 </script>
 
-<svelte:head><title>Manage · Mentes</title></svelte:head>
+<svelte:head><title>{tab.name} · Manage · Mentes</title></svelte:head>
 <main class="admin">
-	<header>
-		<h1>Manage</h1>
-		<nav aria-label="Sections">
-			<a href="#channels">Channels</a><a href="#categories">Categories</a><a href="#profiles">Profiles</a><a href="#pin">Parent PIN</a><a href="#rejected">Rejected</a>
+	<aside>
+		<p class="over">Manage</p>
+		<nav aria-label="Manage sections" {@attach reveal}>
+			{#each tabs as t (t.id)}
+				<a href="?tab={t.id}" aria-current={tab.id === t.id ? 'page' : undefined}><Icon name={t.icon} size={20} />{t.name}{#if t.count}<span class="count">{t.count}</span>{/if}</a>
+			{/each}
 		</nav>
-	</header>
-	<div class="content">
-	{#key form}
-		{#if form?.message}<p class="flash" role="status" in:fly={{ y: -10, duration: 250 }}>{form.message}</p>{/if}
-		{#if form?.error}<p class="flash bad" role="alert" in:fly={{ y: -10, duration: 250 }}>{form.error}</p>{/if}
-	{/key}
-	{#if !data.hasApiKey}
-		<p class="flash bad">YOUTUBE_API_KEY is not set. Add it to <code>.dev.vars</code> (local) or as a Wrangler secret (deployed).</p>
-	{/if}
-
-	<section id="channels">
-		<h2>Channels</h2>
-		<form method="POST" action="?/addChannel" {@attach enhance(submit)} class="form-row">
-			<label class="field">Channel (@handle, URL or UC… id)
-				<input name="input" placeholder="@scishowkids" required />
-			</label>
-			<label class="field">Category
-				<select name="category_id" required>
-					{#each data.categories as c (c.id)}<option value={c.id}>{c.name}</option>{/each}
-				</select>
-			</label>
-			<button class="btn primary" disabled={busy}>{busy ? 'Working…' : 'Add & sync'}</button>
-		</form>
-		<h3>Allowlist ({data.channels.length})</h3>
-		<div class="scroll"><table class="table">
-			<thead><tr><th>Channel</th><th>Category</th><th>Approved</th><th>Rejected</th><th>Last sync</th><th></th></tr></thead>
-			<tbody>
-				{#each data.channels as ch (ch.id)}
-					<tr>
-						<td>{ch.name}{#if ch.last_error}<br /><span class="error">{ch.last_error}</span>{/if}</td>
-						<td>{ch.category_name}</td>
-						<td>{ch.approved}</td>
-						<td>{ch.rejected}</td>
-						<td>{ch.last_synced_at ? timeAgo(ch.last_synced_at.replace(' ', 'T') + 'Z') : 'never'}</td>
-						<td><div class="acts">
-							<form method="POST" action="?/syncChannel" {@attach enhance(submit)}><input type="hidden" name="id" value={ch.id} /><button class="btn small" disabled={busy}>Sync</button></form>
-							<form method="POST" action="?/removeChannel" {@attach enhance()} onsubmit={(e) => !confirm(`Remove ${ch.name} and all its videos?`) && e.preventDefault()}><input type="hidden" name="id" value={ch.id} /><button class="btn small danger">Remove</button></form>
-						</div></td>
-					</tr>
-				{:else}
-					<tr><td colspan="6" class="muted">No channels yet.</td></tr>
-				{/each}
-			</tbody>
-		</table></div>
-		<form method="POST" action="?/syncAll" {@attach enhance(submit)} style="margin-top:1rem"><button class="btn" disabled={busy}>{busy ? 'Syncing…' : 'Sync all channels'}</button></form>
-	</section>
-
-	<section id="categories">
-		<h2>Categories & filters</h2>
-		<p class="muted">Filters run automatically when videos are synced. Changes apply to newly synced videos.</p>
-		{#each data.categories as c (c.id)}
-			<form method="POST" action="?/saveCategory" {@attach enhance()} class="form-row item">
-				<input type="hidden" name="id" value={c.id} />
-				<label class="field">Name<input name="name" value={c.name} required /></label>
-				<label class="field">Min seconds<input name="min_duration" type="number" min="0" value={c.min_duration} /></label>
-				<label class="field">Max seconds<input name="max_duration" type="number" min="0" value={c.max_duration ?? ''} placeholder="none" /></label>
-				<label class="field">Language<input name="language" value={c.language ?? ''} placeholder="any" maxlength="5" /></label>
-				<label class="field" style="flex-basis:16rem">Blocked words (comma separated)<input name="blocklist" value={c.blocklist} /></label>
-				<label class="chk"><input type="checkbox" name="require_made_for_kids" checked={!!c.require_made_for_kids} /> Made for kids only</label>
-				<button class="btn small">Save</button>
-				<button class="btn small danger" formaction="?/deleteCategory" formnovalidate onclick={(e) => !confirm(`Delete the category ${c.name}?`) && e.preventDefault()}>Delete</button>
-			</form>
-		{/each}
-		<h3>New category</h3>
-		<form method="POST" action="?/saveCategory" {@attach enhance()} class="form-row">
-			<label class="field">Name<input name="name" required /></label>
-			<label class="field">Min seconds<input name="min_duration" type="number" min="0" value="120" /></label>
-			<label class="field">Max seconds<input name="max_duration" type="number" min="0" placeholder="none" /></label>
-			<label class="field">Language<input name="language" placeholder="any" maxlength="5" /></label>
-			<label class="field" style="flex-basis:16rem">Blocked words<input name="blocklist" /></label>
-			<label class="chk"><input type="checkbox" name="require_made_for_kids" /> Made for kids only</label>
-			<button class="btn small primary">Create</button>
-		</form>
-	</section>
-
-	<section id="profiles">
-		<h2>Profiles</h2>
-		{#each data.profiles as p (p.id)}
-			<form method="POST" action="?/saveProfile" {@attach enhance()} class="item">
-				<input type="hidden" name="id" value={p.id} />
-				<div class="form-row">
-					<span class="face"><Avatar color={p.avatar} kid={!!p.is_kid} /></span>
-					<label class="field">Name<input name="name" value={p.name} required /></label>
-					{#if p.is_admin}
-						<span class="muted">Admin · sees all categories</span>
-					{:else}
-						<label class="chk"><input type="checkbox" name="is_kid" checked={!!p.is_kid} /> Kids profile</label>
-					{/if}
-					<button class="btn small">Save</button>
-					{#if !p.is_admin}<button class="btn small danger" formaction="?/deleteProfile" formnovalidate onclick={(e) => !confirm(`Delete the profile ${p.name}, with its lists and history?`) && e.preventDefault()}>Delete</button>{/if}
-				</div>
-				{#if !p.is_admin}
-					<div style="margin-top:0.5rem">
-						{#each data.categories as c (c.id)}
-							<label class="chk"><input type="checkbox" name="categories" value={c.id} checked={p.categoryIds.includes(c.id)} /> {c.name}</label>
-						{/each}
-					</div>
-				{/if}
-			</form>
-		{/each}
-		<h3>New profile</h3>
-		<form method="POST" action="?/addProfile" {@attach enhance()} class="form-row">
-			<label class="field">Name<input name="name" required maxlength="30" /></label>
-			<label class="chk"><input type="checkbox" name="is_kid" checked /> Kids profile</label>
-			<button class="btn small primary">Create</button>
-		</form>
-	</section>
-
-	<section id="pin">
-		<h2>Parent PIN</h2>
-		<form method="POST" action="?/changePin" {@attach enhance()} class="form-row">
-			<label class="field">Current PIN<input name="current_pin" type="password" inputmode="numeric" autocomplete="off" required /></label>
-			<label class="field">New PIN<input name="new_pin" type="password" inputmode="numeric" autocomplete="off" required /></label>
-			<button class="btn small">Change</button>
-		</form>
-	</section>
-
-	<section id="rejected">
-		<h2>Recently rejected</h2>
-		<p class="muted">What the automatic filters turned away. Use this to spot filters that are too strict.</p>
-		<div class="scroll"><table class="table">
-			<tbody>
-				{#each data.rejected as r (r.id)}
-					<tr><td>{r.title}<br /><span class="muted">{r.channel_name}</span></td><td>{r.reject_reason}</td></tr>
-				{:else}
-					<tr><td class="muted">Nothing rejected yet.</td></tr>
-				{/each}
-			</tbody>
-		</table></div>
-	</section>
+	</aside>
+	<div class="pane">
+		<!-- Only seen without JavaScript; otherwise results arrive as a toast or inside the open window. -->
+		{#if form?.message || form?.error}<p class="alert" role="status">{form.message ?? form.error}</p>{/if}
+		{#if !data.hasApiKey && (tab.id === 'channels' || tab.id === 'picks')}
+			<div class="alert" role="status">
+				<Icon name="alert" />
+				<div><strong>Syncing and searching are off until you add a YouTube API key</strong><span>Set <code>YOUTUBE_API_KEY</code> in <code>.dev.vars</code> on this computer, or as a Wrangler secret for the live site.</span></div>
+			</div>
+		{/if}
+		{#key tab.id}
+			<div in:fly={{ y: 14, duration: 320 }}>
+				{#if tab.id === 'categories'}<Categories {data} />
+				{:else if tab.id === 'picks'}<Picks {data} />
+				{:else if tab.id === 'profiles'}<Profiles {data} />
+				{:else if tab.id === 'rejected'}<Rejected {data} />
+				{:else if tab.id === 'pin'}<Pin />
+				{:else}<Channels {data} />{/if}
+			</div>
+		{/key}
 	</div>
 </main>
 
+<!-- Shared by every section, so the class names are deliberately scoped under .admin. -->
 <style>
-	.admin { display: grid; grid-template-columns: 13rem minmax(0, 1fr); gap: 2rem clamp(1.5rem, 4vw, 4rem); max-width: 90rem; margin: 0 auto; padding: calc(var(--nav-h) + 2rem) var(--pad) 5rem; }
-	header { position: sticky; top: calc(var(--nav-h) + 2rem); align-self: start; display: grid; gap: 1.25rem; }
-	h1 { font-size: 2.25rem; }
-	nav { display: grid; }
-	nav a { display: flex; align-items: center; min-height: 2.75rem; color: var(--muted); transition: color 0.2s; }
-	nav a:hover { color: #fff; }
-	.content { display: grid; gap: 1.5rem; min-width: 0; }
-	section { min-width: 0; padding: clamp(1.1rem, 2.5vw, 2rem); background: var(--panel); border-radius: 8px; scroll-margin-top: calc(var(--nav-h) + 1rem); }
-	h2 { margin-bottom: 1.1rem; font-size: 1.4rem; }
-	h3 { margin: 1.75rem 0 0.75rem; font-size: 1.05rem; }
-	section > .muted { margin: -0.6rem 0 1.25rem; }
-	.form-row { display: flex; flex-wrap: wrap; align-items: end; gap: 0.75rem; }
-	.form-row > * { flex: 1 1 9rem; }
-	.form-row > .btn, .form-row > .chk, .form-row > .face { flex: 0 0 auto; }
-	.form-row > .btn { min-height: 2.75rem; }
-	.form-row > .muted { align-self: center; padding-top: 1.2rem; }
-	.item { padding: 1.1rem 0; border-top: 1px solid var(--line); }
-	.field { display: grid; gap: 0.35rem; font-size: 0.8rem; color: var(--soft); }
-	.field input, .field select { font-size: 0.95rem; color: #fff; }
-	.chk { display: inline-flex; align-items: center; gap: 0.5rem; min-height: 2.75rem; margin-right: 1.1rem; font-size: 0.9rem; cursor: pointer; }
-	.face { width: 2.75rem; height: 2.75rem; }
-	.scroll { overflow-x: auto; }
-	.table { width: 100%; border-collapse: collapse; font-size: 0.9rem; font-variant-numeric: tabular-nums; }
-	.table th { padding: 0.5rem 1rem 0.5rem 0; text-align: left; font-weight: 500; color: var(--muted); white-space: nowrap; }
-	.table td { padding: 0.7rem 1rem 0.7rem 0; border-top: 1px solid var(--line); }
-	.acts { display: flex; justify-content: flex-end; gap: 0.5rem; }
-	.flash { padding: 0.9rem 1.1rem; background: #17351f; border-left: 3px solid var(--green); border-radius: var(--radius); }
-	.flash.bad { background: #3a1316; border-color: var(--red); }
+	.admin { display: grid; align-content: start; grid-template-columns: 14rem minmax(0, 1fr); gap: clamp(1.5rem, 5vw, 5rem); max-width: 82rem; min-height: 100dvh; margin: 0 auto; padding: calc(var(--nav-h) + 2.5rem) var(--pad) 5rem; }
+	aside { position: sticky; top: calc(var(--nav-h) + 2.5rem); align-self: start; min-width: 0; }
+	.over { padding: 0 0.9rem 0.9rem; color: var(--muted); font-size: 0.9rem; }
+	nav { position: relative; display: grid; gap: 0.15rem; }
+	nav a { display: flex; align-items: center; gap: 0.8rem; min-height: 2.9rem; padding: 0 0.9rem; border-radius: 6px; color: #b8b8b8; font-weight: 500; white-space: nowrap; transition: color 0.2s, background-color 0.2s; }
+	nav a:hover { color: #fff; background: rgba(255, 255, 255, 0.06); }
+	nav a[aria-current] { color: #fff; background: rgba(255, 255, 255, 0.12); }
+	.count { margin-left: auto; color: var(--muted); font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+	.pane { min-width: 0; }
+	.alert { display: flex; gap: 0.9rem; margin-bottom: 2rem; padding: 1rem 1.2rem; border-radius: 8px; background: #33270c; color: #ffd67a; }
+	.alert :global(svg) { flex: none; }
+	.alert div { display: grid; gap: 0.2rem; }
+	.alert span { color: #e6d9b8; font-size: 0.9rem; }
+
+	.admin :global {
+		.section-head { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 1.25rem 2rem; margin-bottom: 1.75rem; }
+		.section-head > :first-child { flex: 1 1 18rem; }
+		h1 { font-size: clamp(1.75rem, 3vw, 2.25rem); font-weight: 700; }
+		.section-head p { max-width: 38rem; margin-top: 0.5rem; text-wrap: pretty; color: var(--muted); }
+		.buttons { display: flex; gap: 0.6rem; }
+
+		.tools { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1rem; margin-bottom: 1rem; }
+		.find { position: relative; flex: 0 1 16rem; }
+		.find svg { position: absolute; left: 0.8rem; top: 50%; translate: 0 -50%; color: var(--muted); pointer-events: none; }
+		.find input[type='text'] { padding-left: 2.4rem; }
+		.chips { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+		.chip { min-height: 2.4rem; padding: 0 0.95rem; border: 1px solid #555; border-radius: 1.2rem; background: none; color: var(--soft); font-size: 0.875rem; transition: background-color 0.2s, color 0.2s, border-color 0.2s; }
+		.chip:hover { border-color: #fff; color: #fff; }
+		.chip[aria-pressed='true'] { background: #fff; border-color: #fff; color: #000; }
+		.chip span { opacity: 0.65; }
+
+		.list { margin: 0; padding: 0; list-style: none; border-radius: 8px; background: var(--panel); }
+		.list > li { display: flex; align-items: center; gap: 1.1rem; min-height: 5rem; padding: 0.85rem 0.75rem 0.85rem 1.25rem; transition: background-color 0.2s; }
+		.list > li + li { border-top: 1px solid #303030; }
+		.list > li:first-child { border-radius: 8px 8px 0 0; }
+		.list > li:last-child { border-radius: 0 0 8px 8px; }
+		.list > li:only-child { border-radius: 8px; }
+		.list > li:hover { background: #262626; }
+		.main { flex: 1; min-width: 0; display: grid; gap: 0.25rem; }
+		.main strong { display: flex; align-items: center; gap: 0.6rem; font-weight: 600; overflow-wrap: anywhere; }
+		.sub { color: var(--muted); font-size: 0.875rem; }
+		.status { flex: none; display: flex; align-items: center; gap: 0.5rem; color: var(--soft); font-size: 0.85rem; }
+		.status::before { content: ''; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--green); }
+		.status.bad { color: #ff7a70; }
+		.status.bad::before { background: var(--red); }
+		.status.off { color: var(--muted); }
+		.status.off::before { display: none; }
+		.tags { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+		.tag { padding: 0.12rem 0.55rem; border-radius: 3px; background: #383838; color: var(--soft); font-size: 0.78rem; font-weight: 500; }
+		.none { color: var(--muted); }
+		button.text { min-height: 2.75rem; padding: 0; border: 0; background: none; color: #fff; text-decoration: underline; text-underline-offset: 3px; }
+
+		.logo { position: relative; flex: none; display: grid; place-items: center; width: 3rem; height: 3rem; overflow: hidden; border-radius: 50%; background: #444; font-weight: 700; }
+		.logo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+		.face { flex: none; width: 3.25rem; height: 3.25rem; }
+		.shot { flex: none; width: 7.5rem; aspect-ratio: 16 / 9; object-fit: cover; border-radius: var(--radius); background: #333; }
+
+		.acts { flex: none; display: flex; }
+		.icon { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); transition: background-color 0.2s, color 0.2s; }
+		.icon:hover:not(:disabled) { background: rgba(255, 255, 255, 0.1); color: #fff; }
+		.icon:disabled, .btn:disabled { opacity: 0.45; }
+		.spinner { display: grid; }
+		.spinner.on { animation: spin 1s linear infinite; }
+
+		.blank { display: grid; justify-items: center; gap: 0.75rem; padding: 4rem 1.5rem; border-radius: 8px; background: var(--panel); text-align: center; }
+		.blank svg { color: var(--muted); }
+		.blank h2 { font-size: 1.3rem; }
+		.blank p { max-width: 28rem; color: var(--muted); }
+
+		.stack { display: grid; gap: 1.25rem; }
+		.card { max-width: 26rem; padding: 1.75rem; border-radius: 8px; background: var(--panel); }
+		.field { display: grid; gap: 0.4rem; color: #fff; font-size: 0.9rem; font-weight: 500; }
+		.field input, .field select { font-size: 1rem; font-weight: 400; }
+		small { color: var(--muted); font-size: 0.82rem; font-weight: 400; }
+		fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+		legend { margin-bottom: 0.5rem; padding: 0; font-size: 0.9rem; font-weight: 600; }
+		.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; margin-bottom: 0.4rem; }
+		.pair .field { color: var(--soft); font-weight: 400; }
+		.note { color: var(--muted); font-size: 0.875rem; }
+		.foot { display: flex; justify-content: flex-end; gap: 0.6rem; margin-top: 0.5rem; }
+		dialog form > p + .foot { margin-top: 1.5rem; }
+	}
+
 	@media (max-width: 900px) {
-		.admin { grid-template-columns: minmax(0, 1fr); }
-		header { position: static; min-width: 0; }
-		nav { display: flex; gap: 1.25rem; overflow-x: auto; white-space: nowrap; }
+		.admin { grid-template-columns: minmax(0, 1fr); gap: 1.5rem; padding-top: calc(var(--nav-h) + 0.75rem); }
+		aside { position: static; margin: 0 calc(var(--pad) * -1); border-bottom: 1px solid #333; }
+		.over { display: none; }
+		nav { display: flex; gap: 0; padding: 0 calc(var(--pad) - 0.9rem); overflow-x: auto; scrollbar-width: none; }
+		nav a { border-radius: 0; border-bottom: 3px solid transparent; }
+		nav a :global(svg), .count { display: none; }
+		nav a:hover, nav a[aria-current] { background: none; }
+		nav a[aria-current] { border-color: var(--red); }
+	}
+	@media (max-width: 600px) {
+		.admin :global {
+			.buttons { width: 100%; }
+			.buttons > * { flex: 1; }
+			.buttons .btn { width: 100%; }
+			.find { flex: 1 1 100%; }
+			.chips { flex-wrap: nowrap; overflow-x: auto; margin: 0 calc(var(--pad) * -1); padding: 0 var(--pad); scrollbar-width: none; }
+			.chip { flex: none; }
+			.list > li { flex-wrap: wrap; gap: 0.5rem 0.9rem; padding: 0.9rem 0.4rem 0.9rem 1rem; }
+			.list .main { flex: 1 1 40%; }
+			.list .status { order: 1; flex-basis: 100%; }
+			.shot { width: 5.5rem; }
+			.foot .btn { flex: 1; }
+		}
 	}
 </style>

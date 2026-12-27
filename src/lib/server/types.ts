@@ -41,3 +41,14 @@ export type VideoCard = {
 	channel_name: string;
 	position?: number | null;
 };
+
+/** A video or playlist added by hand from a YouTube search. */
+export type Pick = {
+	id: number;
+	kind: 'video' | 'playlist';
+	youtube_id: string;
+	title: string;
+	channel_name: string;
+	thumbnail: string;
+	category_id: number;
+};

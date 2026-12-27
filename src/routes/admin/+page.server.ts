@@ -1,7 +1,7 @@
 import { fail } from '@sveltejs/kit';
 import { checkParentPin, PIN_PATTERN, setParentPin } from '#lib/server/settings';
-import { resolveChannel, syncAll, syncChannel } from '#lib/server/youtube';
-import type { Category, Channel } from '#lib/server/types';
+import { addPlaylist, addVideo, removePick, resolveChannel, searchYouTube, syncAll, syncChannel } from '#lib/server/youtube';
+import type { Category, Channel, Pick } from '#lib/server/types';
 import type { Actions, PageServerLoad } from './$types';
 import { env } from '#lib/server/env';
 
@@ -9,19 +9,26 @@ const AVATARS = ['#e50914', '#8e44ad', '#f5b301', '#1f8ef1', '#2ecc71', '#e67e22
 
 export const load: PageServerLoad = async ({}) => {
 	const db = env.DB;
-	const [categories, channels, profiles, links, rejected] = await db.batch([
+	const [categories, channels, profiles, links, rejected, picks] = await db.batch([
 		db.prepare('SELECT * FROM categories ORDER BY sort, name'),
 		db.prepare(
 			`SELECT ch.*, cat.name AS category_name,
 			   (SELECT COUNT(*) FROM videos v WHERE v.channel_id = ch.id AND v.status = 'approved') AS approved,
 			   (SELECT COUNT(*) FROM videos v WHERE v.channel_id = ch.id AND v.status = 'rejected') AS rejected
-			 FROM channels ch JOIN categories cat ON cat.id = ch.category_id ORDER BY cat.sort, ch.name`
+			 FROM channels ch JOIN categories cat ON cat.id = ch.category_id
+			 WHERE ch.active = 1 ORDER BY cat.sort, ch.name`
 		),
 		db.prepare('SELECT id, name, avatar, is_kid, is_admin FROM profiles ORDER BY id'),
 		db.prepare('SELECT profile_id, category_id FROM profile_categories'),
 		db.prepare(
 			`SELECT v.id, v.title, v.reject_reason, ch.name AS channel_name FROM videos v
 			 JOIN channels ch ON ch.id = v.channel_id WHERE v.status = 'rejected' ORDER BY v.created_at DESC LIMIT 40`
+		),
+		db.prepare(
+			`SELECT p.*, cat.name AS category_name,
+			   (SELECT COUNT(*) FROM videos v WHERE v.pick_id = p.id AND v.status = 'approved') AS approved,
+			   (SELECT COUNT(*) FROM videos v WHERE v.pick_id = p.id AND v.status = 'rejected') AS rejected
+			 FROM picks p JOIN categories cat ON cat.id = p.category_id ORDER BY p.id DESC`
 		)
 	]);
 	const linkMap = new Map<number, number[]>();
@@ -36,7 +43,8 @@ export const load: PageServerLoad = async ({}) => {
 			...p,
 			categoryIds: linkMap.get(p.id) ?? []
 		})),
-		rejected: rejected.results as { id: string; title: string; reject_reason: string; channel_name: string }[]
+		rejected: rejected.results as { id: string; title: string; reject_reason: string; channel_name: string }[],
+		picks: picks.results as (Pick & { category_name: string; approved: number; rejected: number })[]
 	};
 };
 
@@ -55,7 +63,9 @@ export const actions: Actions = {
 			const res = await db
 				.prepare(
 					`INSERT INTO channels (youtube_id, name, thumbnail, category_id, uploads_playlist_id) VALUES (?, ?, ?, ?, ?)
-					 ON CONFLICT(youtube_id) DO NOTHING`
+					 -- A channel known only from hand-picked videos becomes a followed one.
+					 ON CONFLICT(youtube_id) DO UPDATE SET active = 1, name = excluded.name, thumbnail = excluded.thumbnail,
+					   category_id = excluded.category_id WHERE channels.active = 0`
 				)
 				.bind(info.youtube_id, info.name, info.thumbnail, categoryId, info.uploads_playlist_id)
 				.run();
@@ -68,10 +78,51 @@ export const actions: Actions = {
 		}
 	},
 
+	search: async ({ request }) => {
+		const db = env.DB;
+		const f = await request.formData();
+		const q = String(f.get('q') ?? '').trim().slice(0, 100);
+		if (!q) return fail(400, { error: 'Type something to search for.' });
+		const kind = f.get('kind') === 'playlist' ? 'playlist' : 'video';
+		const category = await db.prepare('SELECT * FROM categories WHERE id = ?').bind(Number(f.get('category_id'))).first<Category>();
+		try {
+			return { results: await searchYouTube(db, env.YOUTUBE_API_KEY, kind, q, category?.language ?? null) };
+		} catch (e) {
+			return fail(400, { error: e instanceof Error ? e.message : 'Search failed.' });
+		}
+	},
+
+	addPick: async ({ request }) => {
+		const db = env.DB;
+		const f = await request.formData();
+		const category = await db.prepare('SELECT * FROM categories WHERE id = ?').bind(Number(f.get('category_id'))).first<Category>();
+		if (!category) return fail(400, { error: 'Choose a category.' });
+		const id = String(f.get('youtube_id') ?? '');
+		if (!/^[\w-]{11,64}$/.test(id)) return fail(400, { error: 'That is not a YouTube video or playlist.' });
+		try {
+			if (f.get('kind') !== 'playlist') {
+				return { message: `Added “${await addVideo(db, env.YOUTUBE_API_KEY, id, category)}” to ${category.name}.` };
+			}
+			const r = await addPlaylist(db, env.YOUTUBE_API_KEY, id, category);
+			const parts = [`${r.approved} added`];
+			if (r.rejected) parts.push(`${r.rejected} filtered out`);
+			if (r.known) parts.push(`${r.known} already here`);
+			return { message: `${r.title}: ${parts.join(', ')}.${r.limit ? ` Only its first ${r.limit} videos are used.` : ''}` };
+		} catch (e) {
+			return fail(400, { error: e instanceof Error ? e.message : 'Could not add that.' });
+		}
+	},
+
+	removePick: async ({ request }) => {
+		await removePick(env.DB, Number((await request.formData()).get('id')));
+		return { message: 'Removed.' };
+	},
+
 	syncAll: async ({}) => {
 		try {
 			const r = await syncAll(env.DB, env.YOUTUBE_API_KEY);
-			const failed = r.failed.length ? ` Failed: ${r.failed.join(', ')}.` : '';
+			const n = r.failed.length;
+			const failed = n ? ` ${n} channel${n === 1 ? '' : 's'} failed, see the list for details.` : '';
 			return { message: `Sync done: ${r.approved} new approved, ${r.rejected} rejected.${failed}` };
 		} catch (e) {
 			return fail(500, { error: e instanceof Error ? e.message : 'Sync failed.' });
@@ -94,7 +145,12 @@ export const actions: Actions = {
 
 	removeChannel: async ({ request }) => {
 		const id = Number((await request.formData()).get('id'));
-		await env.DB.prepare('DELETE FROM channels WHERE id = ?').bind(id).run();
+		// Videos picked by hand stay, so their channel then only stops being followed.
+		await env.DB.batch([
+			env.DB.prepare('DELETE FROM videos WHERE channel_id = ? AND pick_id IS NULL').bind(id),
+			env.DB.prepare('UPDATE channels SET active = 0, last_synced_at = NULL, last_error = NULL WHERE id = ?').bind(id),
+			env.DB.prepare('DELETE FROM channels WHERE id = ? AND NOT EXISTS (SELECT 1 FROM videos WHERE channel_id = channels.id)').bind(id)
+		]);
 		return { message: 'Channel and its videos removed.' };
 	},
 
@@ -131,9 +187,18 @@ export const actions: Actions = {
 	deleteCategory: async ({ request }) => {
 		const db = env.DB;
 		const id = Number((await request.formData()).get('id'));
-		const used = await db.prepare('SELECT 1 FROM channels WHERE category_id = ?').bind(id).first();
-		if (used) return fail(400, { error: 'Remove or move this category’s channels first.' });
-		await db.prepare('DELETE FROM categories WHERE id = ?').bind(id).run();
+		const used = await db
+			.prepare('SELECT 1 FROM channels WHERE category_id = ?1 AND active = 1 UNION ALL SELECT 1 FROM picks WHERE category_id = ?1')
+			.bind(id)
+			.first();
+		if (used) return fail(400, { error: 'Remove this category’s channels, videos and playlists first.' });
+		await db.batch([
+			// Channels that aren't followed can still point here while their picks are in another category.
+			db
+				.prepare('UPDATE channels SET category_id = (SELECT v.category_id FROM videos v WHERE v.channel_id = channels.id LIMIT 1) WHERE category_id = ? AND active = 0')
+				.bind(id),
+			db.prepare('DELETE FROM categories WHERE id = ?').bind(id)
+		]);
 		return { message: 'Category deleted.' };
 	},
 
@@ -143,11 +208,15 @@ export const actions: Actions = {
 		const name = String(f.get('name') ?? '').trim().slice(0, 30);
 		if (!name) return fail(400, { error: 'Profile needs a name.' });
 		const count = (await db.prepare('SELECT COUNT(*) AS n FROM profiles').first<{ n: number }>())!.n;
-		await db
+		const added = await db
 			.prepare('INSERT INTO profiles (name, avatar, is_kid) VALUES (?, ?, ?)')
 			.bind(name, AVATARS[count % AVATARS.length], f.get('is_kid') ? 1 : 0)
 			.run();
-		return { message: `Profile ${name} created. Tick the categories it may watch below.` };
+		const cats = f.getAll('categories').map(Number).filter(Number.isInteger);
+		if (cats.length) {
+			await db.batch(cats.map((c) => db.prepare('INSERT OR IGNORE INTO profile_categories (profile_id, category_id) SELECT ?, id FROM categories WHERE id = ?').bind(added.meta.last_row_id, c)));
+		}
+		return { message: `Profile ${name} created.` };
 	},
 
 	saveProfile: async ({ request }) => {

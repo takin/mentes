@@ -16,7 +16,7 @@ class Ui {
 	say(text: string, { bad = false, undo }: { bad?: boolean; undo?: () => void } = {}) {
 		clearTimeout(this.#toastTimer);
 		this.toast = { text, bad, undo };
-		this.#toastTimer = setTimeout(() => (this.toast = null), undo ? 6000 : 2800);
+		this.#toastTimer = setTimeout(() => (this.toast = null), undo || bad ? 6000 : 2800);
 	}
 }
 export const ui = new Ui();
