@@ -1,0 +1,20 @@
+{
+	"$schema": "../../node_modules/wrangler/config-schema.json",
+	"name": "mentes-sync",
+	"main": "index.ts",
+	"workers_dev": false,
+	"compatibility_date": "2026-12-01",
+	"triggers": { "crons": ["0 */3 * * *"] },
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "mentes",
+			// Must be the same database as the app (see cloudflare.config.ts).
+			"database_id": "6668068c-0afa-4f1f-83b5-130753785e84"
+		}
+	],
+	"queues": {
+		"producers": [{ "binding": "SYNC_QUEUE", "queue": "mentes-sync" }],
+		"consumers": [{ "queue": "mentes-sync", "max_batch_size": 1, "max_batch_timeout": 1, "max_retries": 2 }]
+	}
+}

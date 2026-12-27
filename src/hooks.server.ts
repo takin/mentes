@@ -1,0 +1,31 @@
+import { redirect } from '@sveltejs/kit';
+import type { Handle } from '@sveltejs/kit/hooks';
+import { env } from '#lib/server/env';
+import { unsign } from '#lib/server/security';
+import { hasParentPin } from '#lib/server/settings';
+import type { Profile } from '#lib/server/types';
+
+export const PROFILE_COOKIE = 'mentes_profile';
+let pinKnownSet = false; // once the parent PIN exists it never goes away, so cache the answer
+
+export const handle: Handle = async ({ event, resolve }) => {
+	event.locals.profile = null;
+	const path = event.url.pathname;
+
+	if (!pinKnownSet) pinKnownSet = await hasParentPin(env.DB);
+	if (!pinKnownSet && path !== '/setup') redirect(303, '/setup');
+
+	const token = event.cookies.get(PROFILE_COOKIE);
+	const id = token ? await unsign(token, env.SESSION_SECRET) : null;
+	if (id) {
+		event.locals.profile = await env.DB.prepare(
+			'SELECT id, name, avatar, is_kid, is_admin FROM profiles WHERE id = ?'
+		)
+			.bind(Number(id))
+			.first<Profile>();
+	}
+	const open = path === '/setup' || path === '/profiles' || path.startsWith('/profiles/');
+	if (!event.locals.profile && !open) redirect(303, '/profiles');
+
+	return resolve(event);
+};

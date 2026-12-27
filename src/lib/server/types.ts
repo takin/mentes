@@ -1,0 +1,43 @@
+export type Profile = {
+	id: number;
+	name: string;
+	avatar: string;
+	is_kid: number;
+	is_admin: number;
+};
+
+export type Category = {
+	id: number;
+	slug: string;
+	name: string;
+	sort: number;
+	min_duration: number;
+	max_duration: number | null;
+	blocklist: string;
+	language: string | null;
+	require_made_for_kids: number;
+};
+
+export type Channel = {
+	id: number;
+	youtube_id: string;
+	name: string;
+	thumbnail: string | null;
+	category_id: number;
+	uploads_playlist_id: string;
+	active: number;
+	last_synced_at: string | null;
+	last_error: string | null;
+};
+
+export type VideoCard = {
+	id: string;
+	title: string;
+	thumbnail: string;
+	duration: number;
+	published_at: string;
+	category_id: number;
+	channel_id: number;
+	channel_name: string;
+	position?: number | null;
+};
