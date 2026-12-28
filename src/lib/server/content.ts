@@ -1,4 +1,5 @@
 // All content queries go through here so every one is scoped to the profile's allowed categories.
+import { FRESH_MS } from '#lib/format';
 import { SHUFFLE_PRIME } from '#lib/shuffle';
 import type { Category, Profile, VideoCard } from './types';
 
@@ -46,6 +47,20 @@ export async function shuffledByCategory(
 			 WHERE ${s.sql} AND v.category_id = ? ORDER BY ${SHUFFLED} LIMIT ? OFFSET ?`
 		)
 		.bind(seed, ...s.params, categoryId, limit, offset)
+		.all<VideoCard>();
+	return res.results;
+}
+
+/** Recently published videos from all of the profile's categories, newest first. */
+export async function newVideos(db: D1Database, profile: Profile, limit = 20): Promise<VideoCard[]> {
+	const s = scope(profile);
+	const res = await db
+		.prepare(
+			`SELECT ${CARD_COLS} FROM videos v JOIN channels c ON c.id = v.channel_id
+			 WHERE ${s.sql} AND v.published_at > ? ORDER BY v.published_at DESC LIMIT ?`
+		)
+		// YouTube's dates have no milliseconds, which only matters within the oldest second.
+		.bind(...s.params, new Date(Date.now() - FRESH_MS).toISOString(), limit)
 		.all<VideoCard>();
 	return res.results;
 }

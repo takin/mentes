@@ -21,7 +21,9 @@ export function formatRuntime(sec: number): string {
 	return m ? `${m}m` : `${sec}s`;
 }
 
-export const isFresh = (iso: string) => Date.now() - new Date(iso).getTime() < 14 * 86400000;
+/** Videos count as new for two weeks: the "New" label and the New Videos row. */
+export const FRESH_MS = 14 * 86400000;
+export const isFresh = (iso: string) => Date.now() - new Date(iso).getTime() < FRESH_MS;
 
 /** Short synopsis from a YouTube description, skipping the link and promo lines. */
 export function blurb(text: string, max = 260): string {

@@ -14,6 +14,7 @@
 		<Hero video={data.hero.video} label={data.hero.label} description={data.hero.description} />
 		<div class="rows">
 			<Row title="Continue Watching" videos={data.resume} {progress} />
+			<Row title="New Videos" videos={data.fresh} {progress} />
 			{#each data.sections as s (s.slug)}
 				<Row title={s.name} href="/category/{s.slug}" videos={s.videos} {progress} />
 			{/each}
