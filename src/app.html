@@ -4,6 +4,19 @@
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<meta name="text-scale" content="scale" />
+		<!-- use-credentials: without the login cookie, Cloudflare Access answers with its login page instead. -->
+		<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />
+		<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+		<meta name="mobile-web-app-capable" content="yes" />
+		<meta name="apple-mobile-web-app-title" content="Mentes" />
+		<script>
+			// Can fire before the app has loaded. See src/lib/install.svelte.ts.
+			addEventListener('beforeinstallprompt', (e) => {
+				e.preventDefault();
+				window.installPrompt = e;
+				dispatchEvent(new Event('installprompt'));
+			});
+		</script>
 		%sveltekit.head%
 	</head>
 	<body data-sveltekit-preload-data="hover">

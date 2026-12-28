@@ -1,6 +1,7 @@
 <script lang="ts">
 	import '../app.css';
 	import favicon from '#lib/assets/favicon.svg';
+	import { onMount } from 'svelte';
 	import { navigating, page } from '$app/state';
 	import { afterNavigate, goto, onNavigate } from '$app/navigation';
 	import { fly } from 'svelte/transition';
@@ -9,6 +10,7 @@
 	import Icon from '#lib/components/Icon.svelte';
 	import Preview from '#lib/components/Preview.svelte';
 	import Toast from '#lib/components/Toast.svelte';
+	import { install } from '#lib/install.svelte';
 	import { ui } from '#lib/ui.svelte';
 	import type { LayoutProps } from './$types';
 
@@ -17,6 +19,7 @@
 	let q = $state('');
 	let searchOpen = $state(false);
 	let menu = $state<'browse' | 'profile' | null>(null);
+	let installHelp = $state(false);
 	let input = $state<HTMLInputElement>();
 	let header = $state<HTMLElement>();
 
@@ -67,6 +70,7 @@
 		});
 	});
 	afterNavigate(() => (menu = null));
+	onMount(() => install.watch());
 </script>
 
 <svelte:head>
@@ -113,7 +117,7 @@
 				/>
 			</form>
 			<div class="who">
-				<button class="plain" aria-expanded={menu === 'profile'} aria-label="{data.profile.name}, account menu" onclick={() => (menu = menu === 'profile' ? null : 'profile')}>
+				<button class="plain" aria-expanded={menu === 'profile'} aria-label="{data.profile.name}, account menu" onclick={() => { installHelp = false; menu = menu === 'profile' ? null : 'profile'; }}>
 					<span class="face"><Avatar color={data.profile.avatar} kid={!!data.profile.is_kid} /></span>
 					<span class="caret"></span>
 				</button>
@@ -122,6 +126,10 @@
 						<p>{data.profile.name}</p>
 						{#if data.profile.is_admin}<a href="/admin">Manage</a>{/if}
 						<a href="/profiles">Switch profile</a>
+						{#if install.available}
+							<button class="plain" aria-expanded={install.steps ? installHelp : undefined} onclick={() => (install.ask() ? (menu = null) : (installHelp = !installHelp))}>Install app</button>
+							{#if installHelp}<p class="steps">{install.steps}</p>{/if}
+						{/if}
 					</div>
 				{/if}
 			</div>
@@ -165,8 +173,9 @@
 	.drop { position: absolute; top: calc(100% + 0.6rem); left: 0; min-width: 13rem; max-height: 70vh; overflow-y: auto; display: grid; padding: 0.5rem 0; background: rgba(0, 0, 0, 0.94); border: 1px solid rgba(255, 255, 255, 0.15); border-top: 2px solid #e5e5e5; font-size: 0.9rem; }
 	.drop.end { left: auto; right: 0; }
 	.drop p { padding: 0.6rem 1.1rem; color: var(--muted); }
-	.drop a { display: flex; align-items: center; min-height: 2.75rem; padding: 0 1.1rem; color: #e5e5e5; }
-	.drop a:hover { text-decoration: underline; }
+	.drop a, .drop button { display: flex; align-items: center; min-height: 2.75rem; padding: 0 1.1rem; color: #e5e5e5; }
+	.drop .steps { max-width: 13rem; padding-top: 0; }
+	.drop a:hover, .drop button:hover { text-decoration: underline; }
 	.drop a[aria-current] { font-weight: 700; color: #fff; }
 
 	.loading-bar { position: fixed; z-index: 100; inset: 0 0 auto; height: 3px; background: var(--red); transform-origin: left; animation: load 8s cubic-bezier(0.1, 0.7, 0.2, 1) 0.15s both; }
