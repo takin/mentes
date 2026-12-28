@@ -84,10 +84,10 @@ export async function continueWatching(db: D1Database, profile: Profile, limit =
 
 export async function progressFor(db: D1Database, profileId: number, videoIds: string[]) {
 	if (!videoIds.length) return new Map<string, number>();
-	const marks = videoIds.map(() => '?').join(',');
+	// One JSON parameter: D1 allows at most 100 per query, and the home page can show more videos than that.
 	const res = await db
-		.prepare(`SELECT video_id, position FROM history WHERE profile_id = ? AND video_id IN (${marks})`)
-		.bind(profileId, ...videoIds)
+		.prepare(`SELECT video_id, position FROM history WHERE profile_id = ? AND video_id IN (SELECT value FROM json_each(?))`)
+		.bind(profileId, JSON.stringify(videoIds))
 		.all<{ video_id: string; position: number }>();
 	return new Map(res.results.map((r) => [r.video_id, r.position]));
 }
