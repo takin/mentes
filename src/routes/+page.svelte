@@ -1,7 +1,10 @@
 <script lang="ts">
 	import Hero from '#lib/components/Hero.svelte';
 	import Row from '#lib/components/Row.svelte';
+	import { keepOrder } from '#lib/shuffle';
+	import { page } from '$app/state';
 	let { data } = $props();
+	$effect(() => keepOrder(page.url.pathname, data.seed));
 	const progress = $derived(new Map(Object.entries(data.progress)));
 </script>
 

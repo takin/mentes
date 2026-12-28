@@ -1,4 +1,5 @@
 // All content queries go through here so every one is scoped to the profile's allowed categories.
+import { SHUFFLE_PRIME } from '#lib/shuffle';
 import type { Category, Profile, VideoCard } from './types';
 
 type Scope = { sql: string; params: (string | number)[] };
@@ -25,20 +26,26 @@ export async function allowedCategories(db: D1Database, profile: Profile): Promi
 	return res.results;
 }
 
-export async function latestByCategory(
+// SQLite's random() can't be seeded, so scramble the row number instead: x³ + seed²·x modulo a prime.
+const X = `((v.rowid + r.seed) % ${SHUFFLE_PRIME})`;
+const SHUFFLED = `(${X} * ${X} % ${SHUFFLE_PRIME} + r.seed * r.seed % ${SHUFFLE_PRIME}) * ${X} % ${SHUFFLE_PRIME}, v.rowid`;
+
+/** A category's videos in a random order that is the same for the same seed. */
+export async function shuffledByCategory(
 	db: D1Database,
 	profile: Profile,
 	categoryId: number,
+	seed: number,
 	limit = 20,
 	offset = 0
 ): Promise<VideoCard[]> {
 	const s = scope(profile);
 	const res = await db
 		.prepare(
-			`SELECT ${CARD_COLS} FROM videos v JOIN channels c ON c.id = v.channel_id
-			 WHERE ${s.sql} AND v.category_id = ? ORDER BY v.published_at DESC LIMIT ? OFFSET ?`
+			`SELECT ${CARD_COLS} FROM (SELECT CAST(? AS INTEGER) AS seed) r, videos v JOIN channels c ON c.id = v.channel_id
+			 WHERE ${s.sql} AND v.category_id = ? ORDER BY ${SHUFFLED} LIMIT ? OFFSET ?`
 		)
-		.bind(...s.params, categoryId, limit, offset)
+		.bind(seed, ...s.params, categoryId, limit, offset)
 		.all<VideoCard>();
 	return res.results;
 }

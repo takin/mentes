@@ -1,6 +1,9 @@
 <script lang="ts">
 	import Card from '#lib/components/Card.svelte';
+	import { keepOrder } from '#lib/shuffle';
+	import { page } from '$app/state';
 	let { data } = $props();
+	$effect(() => keepOrder(page.url.pathname, data.seed));
 </script>
 
 <svelte:head><title>{data.category.name} · Mentes</title></svelte:head>
@@ -18,8 +21,8 @@
 	{/if}
 	{#if data.hasMore || data.page > 1}
 		<nav class="pager" aria-label="Pages">
-			{#if data.page > 1}<a class="btn" href="?page={data.page - 1}">Previous</a>{/if}
-			{#if data.hasMore}<a class="btn" href="?page={data.page + 1}">Next page</a>{/if}
+			{#if data.page > 1}<a class="btn" href="?page={data.page - 1}&seed={data.seed}">Previous</a>{/if}
+			{#if data.hasMore}<a class="btn" href="?page={data.page + 1}&seed={data.seed}">Next page</a>{/if}
 		</nav>
 	{/if}
 </main>
